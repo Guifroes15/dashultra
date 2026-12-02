@@ -1,6 +1,5 @@
 "use server";
 
-import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 
 export async function entrar(_: string | null, form: FormData): Promise<string | null> {
@@ -10,5 +9,5 @@ export async function entrar(_: string | null, form: FormData): Promise<string |
   const supabase = await createClient();
   const { error } = await supabase.auth.signInWithPassword({ email, password: senha });
   if (error) return "E-mail ou senha incorretos.";
-  redirect("/");
+  return "OK";
 }

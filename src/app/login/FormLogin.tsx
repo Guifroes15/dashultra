@@ -1,10 +1,16 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useEffect } from "react";
 import { entrar } from "./acoes";
 
 export default function FormLogin() {
-  const [erro, acao, enviando] = useActionState(entrar, null);
+  const [resposta, acao, enviando] = useActionState(entrar, null);
+  const ok = resposta === "OK";
+  const erro = ok ? null : resposta;
+  // navegação completa: o painel abre sempre com os dados da sessão nova
+  useEffect(() => {
+    if (ok) window.location.replace("/");
+  }, [ok]);
   return (
     <form action={acao} className="auth-form">
       <label>
@@ -16,7 +22,7 @@ export default function FormLogin() {
         <input name="senha" type="password" autoComplete="current-password" required />
       </label>
       {erro && <p className="auth-erro">{erro}</p>}
-      <button className="btn" disabled={enviando}>{enviando ? "Entrando…" : "Entrar"}</button>
+      <button className="btn" disabled={enviando || ok}>{enviando || ok ? "Entrando…" : "Entrar"}</button>
       <p className="auth-dica">Esqueceu a senha ou ainda não tem acesso? Fale com o administrador do painel.</p>
     </form>
   );
