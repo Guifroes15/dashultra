@@ -107,7 +107,8 @@ export default function Dashboard({
   const router = useRouter();
   const hoje = lidoEm.slice(0, 10);
 
-  const planilhaSemStatus = veiculos.length > 0 && veiculos.every((v) => v.status === "SEM INFO");
+  // sem aba CONTROLE DIÁRIO ninguém tem status (só os desmobilizados viram "inativo")
+  const planilhaSemStatus = veiculos.length > 0 && !veiculos.some((v) => v.status === "DISPONIVEL" || v.status === "INDISPONIVEL" || v.status === "SEM RETORNO");
   const [demo, setDemo] = useState(planilhaSemStatus);
   const [cliente, setCliente] = useState("TODOS");
   const [grupo, setGrupo] = useState("TODOS");
@@ -141,7 +142,10 @@ export default function Dashboard({
   }, [router, estatico]);
 
   const base = useMemo(() => (demo ? simular(veiculos, hoje) : veiculos), [demo, veiculos, hoje]);
-  const clientes = useMemo(() => [...new Set(veiculos.map((v) => v.cliente))].sort(), [veiculos]);
+  const clientes = useMemo(() => {
+    const ordem = ["Pará", "Maranhão", "Amapá", "Cemig", "Obras menores"];
+    return [...new Set(veiculos.map((v) => v.cliente))].sort((a, b) => (ordem.indexOf(a) + 99) % 99 - (ordem.indexOf(b) + 99) % 99 || a.localeCompare(b));
+  }, [veiculos]);
   const grupos = useMemo(() => [...new Set(veiculos.map((v) => v.grupo))].sort(), [veiculos]);
 
   const filtrados = useMemo(
@@ -227,7 +231,7 @@ export default function Dashboard({
     <article className="panel">
       <h3>Disponibilidade por contrato</h3>
       <Barras
-        itens={m.porCliente.map((c) => ({ nome: `Equatorial ${c.nome}`, valor: c.pct ?? 0, texto: pct(c.pct, 0), sub: `${c.disponivel}/${c.total}` }))}
+        itens={m.porCliente.map((c) => ({ nome: c.nome, valor: c.pct ?? 0, texto: pct(c.pct, 0), sub: `${c.disponivel}/${c.total}` }))}
         max={1}
         meta={META_DISPONIBILIDADE}
       />
@@ -511,7 +515,7 @@ export default function Dashboard({
                 <th>Placa</th>
                 <th>Veículo</th>
                 <th>Modelo</th>
-                <th>Ano</th>
+                <th className="num">Valor</th>
                 <th>Contrato</th>
                 <th>Proprietário</th>
                 <th>Status</th>
@@ -523,7 +527,7 @@ export default function Dashboard({
                   <td data-l="Placa"><span className="plate">{v.placa}</span></td>
                   <td data-l="Veículo">{v.grupo}</td>
                   <td data-l="Modelo">{v.modelo}</td>
-                  <td data-l="Ano">{v.ano}</td>
+                  <td data-l="Valor" className="num">{v.valorMensal ? brl(v.valorMensal) : "—"}</td>
                   <td data-l="Contrato">{v.cliente}</td>
                   <td data-l="Proprietário">{capitalizar(v.proprietario.replace(/ LTDA$/, ""))}</td>
                   <td data-l="Status"><StatusTag s={v.status} /></td>
@@ -657,7 +661,7 @@ export default function Dashboard({
               <div className="seg" role="group" aria-label="Contrato">
                 {["TODOS", ...clientes].map((c) => (
                   <button key={c} className={cliente === c ? "on" : ""} onClick={() => setCliente(c)}>
-                    {c === "TODOS" ? "Todos" : `Equatorial ${c}`}
+                    {c === "TODOS" ? "Todos" : c}
                   </button>
                 ))}
               </div>
@@ -679,7 +683,7 @@ export default function Dashboard({
               </label>
               <p>
                 <b>Simulação {demo ? "ligada" : "desligada"}.</b> Placas, modelos e contratos são os reais da planilha.
-                {demo ? " Status, defeitos, custos e prazos são fictícios, só para demonstração." : " A coluna STATUS ainda está vazia."}
+                {demo ? " Status, defeitos, custos e prazos são fictícios, só para demonstração." : " A aba CONTROLE DIÁRIO ainda não existe na planilha."}
               </p>
             </div>
           )}
@@ -689,7 +693,7 @@ export default function Dashboard({
           <footer className="foot">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="/brand/ultra-icone.png" alt="" width={20} height={20} />
-            <span>Dados da planilha de frota (aba BASE OP){estatico ? " · prévia sem atualização automática" : " · se renova sozinho a cada 2 min"}</span>
+            <span>Dados da planilha de frota (cadastro + CONTROLE DIÁRIO){estatico ? " · prévia sem atualização automática" : " · se renova sozinho a cada 2 min"}</span>
           </footer>
         </main>
       </div>
@@ -862,9 +866,10 @@ function Ficha({ v, hoje, onClose, podeEditar, bloqueio, gabarito, onSalvo }: {
     ["Veículo", [
       ["Tipo", v.grupo],
       ["Modelo", v.modelo],
-      ["Ano", v.ano],
+      ["Valor (Frota Completa)", v.valorMensal ? brl(v.valorMensal) : "—"],
       ["Proprietário", capitalizar(v.proprietario)],
-      ["Contrato", `Equatorial ${v.cliente}`],
+      ["Contrato", v.cliente],
+      ["Cliente", v.subcliente ? capitalizar(v.subcliente) : "—"],
       ["KM atual", v.km ? v.km.toLocaleString("pt-BR") : "—"],
     ]],
     ["Manutenção", [

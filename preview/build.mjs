@@ -5,9 +5,20 @@ import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 
 const id = process.env.SHEET_ID;
 if (!id) throw new Error("Rode com: node --env-file=.env.local preview/build.mjs");
-const csv = await (await fetch(`https://docs.google.com/spreadsheets/d/${id}/gviz/tq?tqx=out:csv&sheet=BASE%20OP`)).text();
-const { data } = Papa.parse(csv, { header: true, skipEmptyLines: true });
-writeFileSync("preview/data.json", JSON.stringify({ rows: data, lidoEm: new Date().toISOString() }));
+const lerAba = async (aba) => {
+  const url = `https://docs.google.com/spreadsheets/d/${id}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(aba)}`;
+  const csv = await (await fetch(url)).text();
+  return Papa.parse(csv, { skipEmptyLines: false }).data;
+};
+const ABAS = [["FROTA PARÁ", "Pará"], ["FROTA MARANHÃO", "Maranhão"], ["FROTA AMAPÁ", "Amapá"], ["FROTA CEMIG", "Cemig"], ["OBRAS MENORES", "Obras menores"]];
+const cadastro = await lerAba("FROTA COMPLETA");
+const contratos = [];
+for (const [aba, nome] of ABAS) contratos.push({ nome, linhas: await lerAba(aba) });
+let controle = await lerAba("CONTROLE DIÁRIO");
+// pelo link, uma aba inexistente devolve a 1ª aba: só vale se tiver a coluna STATUS
+if (!controle.slice(0, 5).some((l) => l.some((c) => c.trim().toUpperCase() === "STATUS"))) controle = null;
+writeFileSync("preview/data.json", JSON.stringify({ entrada: { cadastro, contratos, controle }, lidoEm: new Date().toISOString() }));
+const data = cadastro;
 
 const out = await build({
   entryPoints: ["preview/entry.tsx"],
@@ -34,4 +45,4 @@ ${css}</style></head>
 <script>${js}</script></body></html>`;
 mkdirSync("preview/dist", { recursive: true });
 writeFileSync("preview/dist/index.html", html);
-console.log("ok", (html.length / 1024).toFixed(0) + " KB", data.length + " linhas");
+console.log("ok", (html.length / 1024).toFixed(0) + " KB", data.length + " linhas no cadastro", controle ? "· com CONTROLE DIÁRIO" : "· sem CONTROLE DIÁRIO");

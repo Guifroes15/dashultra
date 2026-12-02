@@ -5,13 +5,13 @@ export type Status = "DISPONIVEL" | "INDISPONIVEL" | "SEM RETORNO" | "INATIVO" |
 
 export type Veiculo = {
   placa: string;
-  tipoFrota: string; // ex: "04 - PESADO - CAMINHÃO COM GUINDAUTO"
-  grupo: string; // ex: "Caminhão c/ Guindauto"
+  tipoFrota: string; // texto original do tipo, ex: "04 - PESADO - MUNCK" ou "CAMINHÃO GUINDAUTO"
+  grupo: string; // tipo padronizado, ex: "Caminhão c/ Munck"
   modelo: string;
-  ano: string;
-  categoria: string;
   proprietario: string;
-  cliente: string; // "MA" | "AP" | ...
+  cliente: string; // contrato: "Pará", "Maranhão", "Amapá", "Cemig", "Obras menores"
+  subcliente: string; // cliente como está na aba FROTA COMPLETA, ex: "CEMIG 59525"
+  valorMensal: number | null; // coluna VALORES da aba FROTA COMPLETA
   status: Status;
   tipoManutencao: string;
   km: number | null;
@@ -23,7 +23,7 @@ export type Veiculo = {
   statusProcesso: string;
   dataProcesso: string | null; // ISO yyyy-mm-dd
   mapaCotacao: string;
-  valor: number | null;
+  valor: number | null; // valor gasto no reparo
   responsabilidadeCusto: string;
   fornecedor: string;
   previsaoSaida: string | null; // ISO
@@ -40,6 +40,37 @@ export const ETAPAS_PROCESSO = [
 /** Meta de disponibilidade usada para colorir o indicador principal. */
 export const META_DISPONIBILIDADE = 0.9;
 
+/** Abas da planilha. Cada aba de contrato vira um filtro no painel. */
+export const ABA_CADASTRO = "FROTA COMPLETA";
+export const ABA_CONTROLE = "CONTROLE DIÁRIO";
+export const ABAS_CONTRATO = [
+  { aba: "FROTA PARÁ", nome: "Pará" },
+  { aba: "FROTA MARANHÃO", nome: "Maranhão" },
+  { aba: "FROTA AMAPÁ", nome: "Amapá" },
+  { aba: "FROTA CEMIG", nome: "Cemig" },
+  { aba: "OBRAS MENORES", nome: "Obras menores" },
+] as const;
+
+/** Cabeçalho da aba CONTROLE DIÁRIO (a pessoa lança só os veículos com problema). */
+export const COLUNAS_CONTROLE = [
+  "PLACA",
+  "STATUS",
+  "TIPO DE MANUTENÇÃO",
+  "KM ATUAL",
+  "ORIGEM",
+  "ITEM DA MANUTENÇÃO",
+  "SUB ITEM DA MANUTENÇÃO",
+  "RESPONSÁVEL EVO",
+  "STATUS PROCESSO",
+  "DATA PROCESSO",
+  "MAPA DA COTAÇÃO",
+  "VALOR GASTO",
+  "RESPONSABILIDADE DO CUSTO",
+  "FORNECEDOR",
+  "PREVISÃO DE SAÍDA",
+  "OBSERVAÇÃO",
+] as const;
+
 // ---------- limpeza ----------
 
 const txt = (v: unknown) =>
@@ -48,53 +79,70 @@ const txt = (v: unknown) =>
     .trim()
     .toUpperCase();
 
-const semAcento = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "");
+export const semAcento = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+const chave = (s: string) => semAcento(txt(s));
+
+/** Placa sem hífen/espaço: "PLY-2B50" → "PLY2B50". */
+export const normPlaca = (v: string) => txt(v).replace(/[^A-Z0-9]/g, "");
+// placa ou código interno de equipamento (ex.: ULE078, ULT2001)
+const placaValida = (p: string) => /^(?=.*[A-Z])(?=.*\d)[A-Z0-9]{6,8}$/.test(p);
 
 function normStatus(v: string): Status {
-  const s = semAcento(txt(v));
+  const s = chave(v);
   if (!s) return "SEM INFO";
   if (s.startsWith("DISP")) return "DISPONIVEL";
   if (s.startsWith("INDISP")) return "INDISPONIVEL";
   if (s.startsWith("SEM RET")) return "SEM RETORNO";
-  if (s.startsWith("INAT")) return "INATIVO";
+  if (s.startsWith("INAT") || s.startsWith("DESMOB")) return "INATIVO";
   return "SEM INFO";
 }
 
-function normTipoFrota(v: string): string {
-  let s = txt(v);
-  // Na planilha alguns MIDSKY vieram numerados errado ("2 - PESADO - MIDSKY", "8 - ...").
-  if (/PESADO - MIDSKY/.test(s)) s = "01 - PESADO - MIDSKY";
-  // "2 - X" -> "02 - X"
-  s = s.replace(/^(\d)\s-/, "0$1 -");
-  return s;
-}
-
-const GRUPOS: Record<string, string> = {
+const GRUPOS_CODIGO: Record<string, string> = {
   "01": "Midsky",
   "02": "Sky",
-  "04": "Caminhão c/ Guindauto",
+  "04": "Caminhão c/ Munck",
   "05": "Pickup leve",
   "06": "Pickup média",
   "07": "Veículo leve",
   "08": "Carreta",
-  "09": "Pickup média CD",
-  "10": "Semirreboque",
+  "09": "Pickup média",
+  "10": "Carreta",
   "11": "Máquinas",
 };
 
-function grupoDe(tipo: string): string {
-  const cod = tipo.slice(0, 2);
-  return GRUPOS[cod] ?? (tipo || "Não informado");
+/**
+ * Padroniza o tipo do veículo. Cada aba escreve de um jeito
+ * ("04 - PESADO - MUNCK", "CAMINHÃO GUINDAUTO", "PICAPE LEVE", "CAMINHAO MÉDIO/TOCO"...).
+ */
+export function classificarTipo(textos: string[]): { tipo: string; grupo: string } {
+  const codigo = textos.map(txt).find((t) => /^\d{1,2}\s*-\s*\S/.test(t));
+  if (codigo) {
+    const cod = codigo.match(/^(\d{1,2})/)![1].padStart(2, "0");
+    if (/MIDSKY/.test(codigo)) return { tipo: codigo, grupo: "Midsky" };
+    return { tipo: codigo, grupo: GRUPOS_CODIGO[cod] ?? "Outros" };
+  }
+  const tipo = txt(textos[0] ?? "");
+  const t = chave(textos.join(" | "));
+  const grupo =
+    /MINI SKY|MIDSKY/.test(t) ? "Midsky"
+    : /\bSKY\b/.test(t) ? "Sky"
+    : /MUNC|GUINDAUTO/.test(t) ? "Caminhão c/ Munck"
+    : /CARRETA|REBOQUE|\bSR\//.test(t) ? "Carreta"
+    : /RETRO|MAQUINA|TRATOR/.test(t) ? "Máquinas"
+    : /ONIBUS|\bVAN\b|SPRINTER|\bHR\b/.test(t) ? "Ônibus e vans"
+    : /CAMINH|BASCULANTE|TRUCK|TOCO/.test(t) ? "Caminhão"
+    : /(PICK.?UP|PICAPE).*(MEDIA|INTERMEDI|4X4|CD)|HILUX|S10|RANGER|TORO/.test(t) ? "Pickup média"
+    : /PICK.?UP|PICAPE|STRADA|SAVEIRO/.test(t) ? "Pickup leve"
+    : /VEICULO LEVE|AUTOMOVEL|HATCH|GOL|MOBI|ONIX|POLO|VIRTUS|T CROSS/.test(t) ? "Veículo leve"
+    : "Outros";
+  return { tipo, grupo };
 }
 
 function normModelo(v: string) {
-  return txt(v).replace(/^VOLKSWAGER\//, "VW/").replace(/^VOLKSWAGEN\//, "VW/").replace(/MERCEDES-BENS/, "MERCEDES-BENZ");
-}
-
-function normCliente(v: string) {
-  const s = txt(v);
-  const m = s.match(/-(\w{2})$/);
-  return m ? m[1] : s || "—";
+  return txt(v)
+    .replace(/^VOLKSWAGE[RN]\//, "VW/")
+    .replace(/^VW\.\//, "VW/")
+    .replace(/MERCEDES-BEN[SZ]\/|M\.BENZ\//, "MERCEDES-BENZ/");
 }
 
 /** Converte "R$ 1.234,56", "1234.56" ou "1.234" em número. */
@@ -108,10 +156,10 @@ export function parseValor(v: string): number | null {
 }
 
 /**
- * Datas vêm como texto. A planilha está em formato americano (m/d/aaaa),
- * mas se alguém mudar o idioma para Brasil vira d/m/aaaa — tentamos detectar.
+ * Datas vêm como texto, no formato do idioma da planilha
+ * (Brasil = dia/mês/ano; EUA = mês/dia/ano). Quando dá para saber pelo número (>12), detecta sozinho.
  */
-export function parseData(v: string, ordem: "mdy" | "dmy" = "mdy"): string | null {
+export function parseData(v: string, ordem: "mdy" | "dmy" = "dmy"): string | null {
   const s = String(v ?? "").trim();
   if (!s) return null;
   if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
@@ -130,47 +178,134 @@ export function parseData(v: string, ordem: "mdy" | "dmy" = "mdy"): string | nul
   return Number.isNaN(Date.parse(iso)) ? null : iso;
 }
 
-/** Recebe as linhas da aba BASE OP (já com cabeçalho) e devolve veículos limpos. */
-export function normalizar(rows: Record<string, string>[], ordemData: "mdy" | "dmy" = "mdy"): Veiculo[] {
-  const get = (r: Record<string, string>, nome: string) => {
-    const alvo = semAcento(nome);
-    const chave = Object.keys(r).find((k) => semAcento(txt(k)) === alvo);
-    return chave ? r[chave] ?? "" : "";
+/** Acha a linha de cabeçalho (a que tem "PLACA") e devolve {cab, objetos}. */
+export function tabela(linhas: string[][]) {
+  const h = linhas.findIndex((l) => l.some((c) => chave(c ?? "") === "PLACA"));
+  if (h < 0) return { cab: [] as string[], objetos: [] as Record<string, string>[], linhaCab: -1 };
+  const cab = linhas[h].map((c) => (c ?? "").trim());
+  const objetos = linhas.slice(h + 1).map((l) => Object.fromEntries(cab.map((c, i) => [c || `_${i}`, l[i] ?? ""])));
+  return { cab, objetos, linhaCab: h };
+}
+
+const pegar = (r: Record<string, string>, ...nomes: string[]) => {
+  for (const nome of nomes) {
+    const alvo = chave(nome);
+    const k = Object.keys(r).find((x) => chave(x) === alvo);
+    if (k && String(r[k] ?? "").trim()) return String(r[k]).trim();
+  }
+  return "";
+};
+
+export type EntradaPlanilha = {
+  cadastro: string[][]; // aba FROTA COMPLETA
+  contratos: { nome: string; linhas: string[][] }[]; // abas por contrato
+  controle: string[][] | null; // aba CONTROLE DIÁRIO (null se ainda não existe)
+};
+
+/**
+ * Junta as abas da planilha numa lista de veículos.
+ * - Cadastro: FROTA COMPLETA (modelo, proprietário, cliente, valor) + abas de contrato (tipo).
+ * - Status: aba CONTROLE DIÁRIO. Quem NÃO está nela conta como DISPONÍVEL.
+ *   Se a aba ainda não existe, o status fica "sem informação".
+ */
+export function montarFrota(entrada: EntradaPlanilha, ordemData: "mdy" | "dmy" = "dmy"): Veiculo[] {
+  const cadastro = new Map<string, Record<string, string>>();
+  for (const r of tabela(entrada.cadastro).objetos) {
+    const p = normPlaca(pegar(r, "PLACA"));
+    if (placaValida(p) && !cadastro.has(p)) cadastro.set(p, r);
+  }
+
+  const controle = new Map<string, Record<string, string>>();
+  if (entrada.controle) {
+    for (const r of tabela(entrada.controle).objetos) {
+      const p = normPlaca(pegar(r, "PLACA"));
+      if (placaValida(p)) controle.set(p, r);
+    }
+  }
+
+  const contratoDoCliente = (cli: string) => {
+    const c = chave(cli);
+    return /PARA\b/.test(c) ? "Pará" : /MARANHAO/.test(c) ? "Maranhão" : /AMAPA/.test(c) ? "Amapá" : /CEMIG/.test(c) ? "Cemig" : "Obras menores";
+  };
+  // placa que aparece em mais de uma aba de contrato: vale o cliente da aba FROTA COMPLETA
+  const abasDaPlaca = new Map<string, string[]>();
+  for (const { nome, linhas } of entrada.contratos) {
+    for (const r of tabela(linhas).objetos) {
+      const p = normPlaca(pegar(r, "PLACA"));
+      if (placaValida(p)) abasDaPlaca.set(p, [...(abasDaPlaca.get(p) ?? []), nome]);
+    }
+  }
+  const contratoFinal = (p: string, nomeAba: string) => {
+    const abas = abasDaPlaca.get(p) ?? [];
+    if (abas.length < 2) return nomeAba;
+    const doCadastro = contratoDoCliente(pegar(cadastro.get(p) ?? {}, "CLIENTE"));
+    return abas.includes(doCadastro) ? doCadastro : abas[0];
   };
 
-  return rows
-    .map((r) => {
-      const placa = txt(get(r, "PLACA"));
-      const tipoFrota = normTipoFrota(get(r, "TIPO FROTA"));
-      const item = txt(get(r, "ITEM DA MANUTENCAO"));
-      return {
-        placa,
-        tipoFrota,
-        grupo: grupoDe(tipoFrota),
-        modelo: normModelo(get(r, "MARCA/MODELO")),
-        ano: txt(get(r, "ANO FABRICACAO")),
-        categoria: txt(get(r, "CATEGORIA")),
-        proprietario: txt(get(r, "PROPRIETARIO")),
-        cliente: normCliente(get(r, "CLIENTE")),
-        status: normStatus(get(r, "STATUS")),
-        tipoManutencao: txt(get(r, "TIPO DE MANUTENCAO")).replace(/^MANUTENCAO |^MANUTENÇÃO /, ""),
-        km: parseValor(get(r, "KM ATUAL")),
-        origem: txt(get(r, "ORIGEM")),
-        item,
-        sistema: item ? item.split(" - ")[0].trim() : "",
-        subItem: txt(get(r, "SUB ITEM DA MANUTENCAO")),
-        responsavel: txt(get(r, "RESPONSAVEL EVO")),
-        statusProcesso: txt(get(r, "STATUS PROCESSO")),
-        dataProcesso: parseData(get(r, "DATA PROCESSO"), ordemData),
-        mapaCotacao: txt(get(r, "MAPA DA COTACAO")),
-        valor: parseValor(get(r, "VALOR GASTO")),
-        responsabilidadeCusto: txt(get(r, "RESPONSABILIDADE DO CUSTO")),
-        fornecedor: txt(get(r, "FORNECEDOR")),
-        previsaoSaida: parseData(get(r, "PREVISAO DE SAIDA"), ordemData),
-        observacao: String(get(r, "OBSERVACAO") ?? "").trim(),
-      } satisfies Veiculo;
-    })
-    .filter((v) => /^[A-Z]{3}\d[A-Z0-9]\d{2}$/.test(v.placa));
+  const vistos = new Set<string>();
+  const lista: Veiculo[] = [];
+  const montar = (placa: string, contrato: string, linhaAba: Record<string, string> | null) => {
+    if (vistos.has(placa)) return;
+    vistos.add(placa);
+    const cad = cadastro.get(placa) ?? {};
+    const celulasAba = linhaAba ? Object.entries(linhaAba).filter(([k]) => chave(k) !== "PLACA").map(([, v]) => v) : [];
+    const { tipo, grupo } = classificarTipo([
+      ...celulasAba.filter((c) => /^\s*\d{1,2}\s*-/.test(c)),
+      linhaAba ? pegar(linhaAba, "TIPO", "TIPO FROTA") : "",
+      pegar(cad, "MARCA/MODELO"),
+      ...celulasAba,
+    ].filter(Boolean));
+    const modeloAba = celulasAba.find((c) => /\//.test(c) && !/^\s*\d{1,2}\s*-/.test(c)) ?? "";
+    const desmobilizado = celulasAba.some((c) => chave(c).startsWith("DESMOB"));
+
+    const ctl = controle.get(placa);
+    let status: Status = entrada.controle ? "DISPONIVEL" : "SEM INFO";
+    if (desmobilizado) status = "INATIVO";
+    if (ctl) {
+      const st = normStatus(pegar(ctl, "STATUS"));
+      status = st === "SEM INFO" ? "INDISPONIVEL" : st; // listado sem status = está com problema
+    }
+    const c = ctl ?? {};
+    const item = txt(pegar(c, "ITEM DA MANUTENÇÃO"));
+    lista.push({
+      placa,
+      tipoFrota: tipo,
+      grupo,
+      modelo: normModelo(pegar(cad, "MARCA/MODELO") || modeloAba || pegar(linhaAba ?? {}, "DESCRIÇÃO")),
+      proprietario: txt(pegar(cad, "PROPRIÉTARIO", "PROPRIETÁRIO") || pegar(linhaAba ?? {}, "PROPRIÉTARIO", "PROPRIETÁRIO (ABREV.)")),
+      cliente: contrato,
+      subcliente: txt(pegar(cad, "CLIENTE") || pegar(linhaAba ?? {}, "CLIENTE")),
+      valorMensal: parseValor(pegar(cad, "VALORES", "VALOR")),
+      status,
+      tipoManutencao: txt(pegar(c, "TIPO DE MANUTENÇÃO")).replace(/^MANUTEN(C|Ç)(A|Ã)O /, ""),
+      km: parseValor(pegar(c, "KM ATUAL")),
+      origem: txt(pegar(c, "ORIGEM")),
+      item,
+      sistema: item ? item.split(" - ")[0].trim() : "",
+      subItem: txt(pegar(c, "SUB ITEM DA MANUTENÇÃO")),
+      responsavel: txt(pegar(c, "RESPONSÁVEL EVO", "RESPONSÁVEL")),
+      statusProcesso: txt(pegar(c, "STATUS PROCESSO")),
+      dataProcesso: parseData(pegar(c, "DATA PROCESSO"), ordemData),
+      mapaCotacao: txt(pegar(c, "MAPA DA COTAÇÃO")),
+      valor: parseValor(pegar(c, "VALOR GASTO")),
+      responsabilidadeCusto: txt(pegar(c, "RESPONSABILIDADE DO CUSTO")),
+      fornecedor: txt(pegar(c, "FORNECEDOR")),
+      previsaoSaida: parseData(pegar(c, "PREVISÃO DE SAÍDA"), ordemData),
+      observacao: pegar(c, "OBSERVAÇÃO"),
+    });
+  };
+
+  for (const { nome, linhas } of entrada.contratos) {
+    for (const r of tabela(linhas).objetos) {
+      const p = normPlaca(pegar(r, "PLACA"));
+      if (placaValida(p) && contratoFinal(p, nome) === nome) montar(p, nome, r);
+    }
+  }
+  // veículos que só estão no cadastro geral
+  for (const [p, r] of cadastro) {
+    montar(p, contratoDoCliente(pegar(r, "CLIENTE")), null);
+  }
+  return lista;
 }
 
 // ---------- simulação (para demonstração enquanto a planilha não tem status) ----------
@@ -208,7 +343,7 @@ export function simular(veiculos: Veiculo[], hojeISO: string): Veiculo[] {
     const r2 = hash(v.placa + "x");
     const r3 = hash(v.placa + "y");
     let status: Status = "DISPONIVEL";
-    if (r < 0.02) status = "INATIVO";
+    if (v.status === "INATIVO" || r < 0.015) status = "INATIVO";
     else if (r < 0.04) status = "SEM RETORNO";
     else if (r < 0.115) status = "INDISPONIVEL";
     if (status !== "INDISPONIVEL" && status !== "SEM RETORNO") {

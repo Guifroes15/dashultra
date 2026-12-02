@@ -3,20 +3,41 @@
 O painel funciona assim:
 
 ```
-Pessoa preenche o Google Sheets todo dia  ← FORMA PRINCIPAL
-        │            ▲
-        │            └── (opcional) Editor atualiza pelo painel → grava na MESMA planilha
-        ▼
-Painel lê a planilha a cada ~1 min
+Planilha "FROTA ATUALIZADA"
+ ├─ FROTA COMPLETA ............ cadastro de todos os veículos (modelo, proprietário, cliente, valor)
+ ├─ FROTA PARÁ / MARANHÃO / AMAPÁ / CEMIG / OBRAS MENORES ... um filtro por contrato no painel
+ └─ CONTROLE DIÁRIO ........... ★ a pessoa lança SÓ os veículos com problema (FORMA PRINCIPAL)
+            ▲
+            └── (opcional) Editor atualiza pelo painel → grava nesta mesma aba
         │
         ▼
-Toda noite (23h de Brasília) guarda uma "foto" da frota no banco → histórico, setas ▲▼ e evolução
+Painel lê a planilha a cada ~1 min · veículo que NÃO está no controle = disponível
+        │
+        ▼
+Toda noite (23h de Brasília) guarda uma "foto" da frota → histórico, setas ▲▼ e evolução
 ```
 
 Sem nada configurado, o painel já roda **no seu computador** (`npm run dev`), lendo a planilha pelo link e **sem login**.
-Para colocar na internet, faça os 4 passos abaixo **nesta ordem**.
+Para colocar na internet, faça os passos abaixo **nesta ordem**.
 
 ---
+
+## Passo 0 · Preparar a planilha (5 minutos, uma vez só)
+
+1. **Idioma Brasil:** Arquivo → Configurações → Localidade **Brasil** → Salvar. (Assim as datas ficam dia/mês/ano.)
+2. **Criar a aba de controle:** clique no **+** (canto inferior esquerdo) → renomeie para exatamente `CONTROLE DIÁRIO`.
+3. Na linha 1 dessa aba, cole este cabeçalho (copie a linha inteira; cada nome vai para uma coluna):
+
+```
+PLACA	STATUS	TIPO DE MANUTENÇÃO	KM ATUAL	ORIGEM	ITEM DA MANUTENÇÃO	SUB ITEM DA MANUTENÇÃO	RESPONSÁVEL EVO	STATUS PROCESSO	DATA PROCESSO	MAPA DA COTAÇÃO	VALOR GASTO	RESPONSABILIDADE DO CUSTO	FORNECEDOR	PREVISÃO DE SAÍDA	OBSERVAÇÃO
+```
+
+4. Pronto. A partir daí:
+   - veículo **quebrou** → acrescente uma linha com a placa, `STATUS` = `INDISPONIVEL` (ou `SEM RETORNO`/`INATIVO`) e o resto que souber;
+   - veículo **voltou a rodar** → mude o `STATUS` para `DISPONIVEL` ou apague a linha;
+   - quem **não está** na aba conta como **disponível**.
+
+> Enquanto a aba `CONTROLE DIÁRIO` não existir, o painel abre em **modo simulação** (status fictícios).
 
 ## Passo 1 · Supabase (login, acessos e histórico)
 
@@ -39,7 +60,7 @@ Cole os três no arquivo `.env.local` (copie o `.env.example` se ainda não tive
 5. Desse arquivo, copie:
    - `client_email` → `GOOGLE_SERVICE_ACCOUNT_EMAIL`
    - `private_key` (o texto inteiro, com `-----BEGIN...`) → `GOOGLE_PRIVATE_KEY`
-6. Na planilha **DADOS JAIR BI** → **Compartilhar** → cole o `client_email` → permissão **Editor** → Enviar.
+6. Na planilha **FROTA ATUALIZADA - nov26** → **Compartilhar** → cole o `client_email` → permissão **Editor** → Enviar.
 7. Depois que tudo estiver funcionando, a planilha pode voltar a ser **restrita** (tirar o "qualquer pessoa com o link").
 
 > Sem a conta-robô o painel continua lendo pelo link público, mas **não consegue gravar** as edições feitas pelo sistema.
@@ -77,7 +98,8 @@ Pronto. Teste: entre com o administrador, abra **Usuários e acessos** e clique 
 
 ## Dia a dia (para quem usa)
 
-- **Preencher a planilha** como sempre, especialmente: `STATUS`, `ITEM DA MANUTENÇÃO` (no formato do GABARITO, ex. `HIDRAULICO - MANGUEIRAS`), `STATUS PROCESSO`, `DATA PROCESSO` e `PREVISÃO DE SAÍDA`.
+- **Aba `CONTROLE DIÁRIO`:** uma linha por veículo com problema. Os campos mais importantes: `STATUS`, `ITEM DA MANUTENÇÃO` (formato `SISTEMA - ITEM`, ex. `HIDRAULICO - MANGUEIRAS`), `STATUS PROCESSO` (`EM COTAÇÃO`, `EM APROVAÇÃO`, `EM EXECUÇÃO`, `AGUARDANDO PAGAMENTO`), `DATA PROCESSO` e `PREVISÃO DE SAÍDA`.
+- **Veículo novo ou que saiu da frota:** ajuste nas abas de cadastro (`FROTA COMPLETA` + aba do contrato). Na aba do contrato, escrever `DESMOBILIZADO` numa coluna livre deixa o veículo como inativo.
 - O painel mostra a mudança em até ~2 minutos.
-- Pelo painel: clique num veículo → **Atualizar este veículo** → **Salvar na planilha** (Editores e Administrador).
+- Pelo painel: clique num veículo → **Atualizar este veículo** → **Salvar na planilha** (Editores e Administrador). Grava na aba `CONTROLE DIÁRIO`.
 - As setas ▲▼ e os gráficos de evolução começam a aparecer a partir do 2º dia de foto registrada.
