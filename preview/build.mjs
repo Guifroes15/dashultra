@@ -3,7 +3,8 @@ import { build } from "esbuild";
 import Papa from "papaparse";
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 
-const id = "1vdWY48Cmmcok9WOgIE-8Q68NFUPXRE2eMU7DSEm4N_8";
+const id = process.env.SHEET_ID;
+if (!id) throw new Error("Rode com: node --env-file=.env.local preview/build.mjs");
 const csv = await (await fetch(`https://docs.google.com/spreadsheets/d/${id}/gviz/tq?tqx=out:csv&sheet=BASE%20OP`)).text();
 const { data } = Papa.parse(csv, { header: true, skipEmptyLines: true });
 writeFileSync("preview/data.json", JSON.stringify({ rows: data, lidoEm: new Date().toISOString() }));
