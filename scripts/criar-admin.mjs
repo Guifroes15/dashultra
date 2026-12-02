@@ -1,11 +1,11 @@
 // Cria (ou promove) o administrador do painel.
-// Uso: node --env-file=.env.local scripts/criar-admin.mjs email@empresa.com "Nome da Pessoa"
+// Uso: node --env-file=.env.local scripts/criar-admin.mjs email@empresa.com "Nome da Pessoa" [https://endereco-do-painel]
 // A senha provisória vai para a área de transferência (não aparece na tela).
 import { createClient } from "@supabase/supabase-js";
 import { execSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 
-const [email, nome = ""] = process.argv.slice(2);
+const [email, nome = "", endereco = process.env.PAINEL_URL ?? ""] = process.argv.slice(2);
 if (!email) {
   console.error('Uso: node --env-file=.env.local scripts/criar-admin.mjs email@empresa.com "Nome"');
   process.exit(1);
@@ -40,7 +40,7 @@ if (error) {
   console.error("Erro ao salvar o perfil (a migration foi rodada?):", error.message);
   process.exit(1);
 }
-const msg = `Acesso de administrador ao painel de frota da Ultra.\nE-mail: ${email}\nSenha provisória: ${senha}\nNo primeiro acesso você vai criar sua própria senha.`;
+const msg = `Acesso de administrador ao painel de frota da Ultra.\n${endereco ? `Endereço: ${endereco}\n` : ""}E-mail: ${email}\nSenha provisória: ${senha}\nNo primeiro acesso você vai criar sua própria senha.`;
 try {
   execSync("pbcopy", { input: msg });
   console.log(`Administrador pronto: ${email}. A mensagem com a senha provisória foi COPIADA. É só colar e enviar.`);
