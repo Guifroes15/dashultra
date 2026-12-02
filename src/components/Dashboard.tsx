@@ -474,8 +474,9 @@ export default function Dashboard({
           <Numero rotulo="Previsão vencida" valor={vencidos.length} detalhe="passaram da data de saída" tom={vencidos.length ? "vermelho" : undefined} onClick={() => ir("vencidos")} />
           <Numero
             rotulo="Custo de oportunidade"
-            valor={`${brl(m.custoOportunidadeDia)}/dia`}
-            detalhe={m.custoOportunidadeAcum ? `${brl(m.custoOportunidadeAcum)} acumulado nos parados` : "locação dos veículos parados"}
+            valor={brl(m.custoOportunidadeDia)}
+            sufixo="/dia"
+            detalhe={m.custoOportunidadeAcum ? `${brl(m.custoOportunidadeAcum)} acumulado` : "locação dos veículos parados"}
             tom={m.custoOportunidadeDia ? "laranja" : undefined}
           />
         </section>
@@ -774,14 +775,17 @@ function MenuItem({ icone, rotulo, ativo, onClick }: { icone: IconeNome; rotulo:
   );
 }
 
-function Numero({ rotulo, valor, detalhe, tom, onClick, tendencia }: {
-  rotulo: string; valor: number | string; detalhe: string; tom?: "laranja" | "vermelho"; onClick?: () => void; tendencia?: React.ReactNode;
+function Numero({ rotulo, valor, sufixo, detalhe, tom, onClick, tendencia }: {
+  rotulo: string; valor: number | string; sufixo?: string; detalhe: string; tom?: "laranja" | "vermelho"; onClick?: () => void; tendencia?: React.ReactNode;
 }) {
   const Tag = onClick ? "button" : "article";
   return (
     <Tag className={`stat ${tom ?? ""} ${onClick ? "clickable" : ""}`} onClick={onClick}>
       <span className="stat-label">{rotulo}</span>
-      <span className="stat-num">{valor}</span>
+      <span className="stat-num">
+        {valor}
+        {sufixo && <small>{sufixo}</small>}
+      </span>
       <span className="stat-sub">{detalhe}</span>
       {tendencia}
     </Tag>
