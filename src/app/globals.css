@@ -149,7 +149,8 @@ select.field { padding-right: 34px; appearance: none; background-image: linear-g
 .switch input:focus-visible + span { outline: 2px solid var(--orange); outline-offset: 2px; }
 
 /* ---------- 1. resumo ---------- */
-.summary { display: grid; grid-template-columns: minmax(0, 1.5fr) repeat(4, minmax(0, 1fr)); gap: 14px; }
+/* o último cartão (custo em R$) é mais largo para o valor caber no mesmo tamanho dos outros números */
+.summary { display: grid; grid-template-columns: minmax(0, 1.5fr) repeat(3, minmax(0, 0.85fr)) minmax(0, 1.45fr); gap: 14px; }
 .hero {
   border-radius: 18px; padding: 22px 24px; color: #fff; display: flex; flex-direction: column; gap: 6px;
   background: linear-gradient(140deg, #ff9a3c 0%, #ff7a00 35%, #f25a0a 70%, #e3262b 100%);
@@ -164,7 +165,7 @@ select.field { padding-right: 34px; appearance: none; background-image: linear-g
 .hero-foot { font-size: 13px; opacity: 0.92; }
 .stat { border-radius: 18px; padding: 20px; background: var(--surface); border: 1px solid var(--border); display: flex; flex-direction: column; gap: 4px; }
 .stat-label { font-size: 14px; color: var(--muted); font-weight: 500; }
-.stat-num { font-size: clamp(20px, 1.6vw, 27px); font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; font-variant-numeric: tabular-nums; white-space: nowrap; margin-top: auto; }
+.stat-num { font-size: clamp(28px, 2.4vw, 36px); font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; font-variant-numeric: tabular-nums; white-space: nowrap; margin-top: auto; }
 .stat-sub { font-size: 13px; color: var(--muted); }
 .stat.laranja .stat-num { color: var(--orange); }
 .stat.vermelho { border-color: var(--red); }
@@ -278,6 +279,11 @@ h3 { font-size: 15px; font-weight: 600; margin-bottom: 16px; display: flex; alig
   .menu-open .side { transform: none; box-shadow: 20px 0 60px rgba(0, 0, 0, 0.5); }
   .menu-open .scrim { display: block; position: fixed; inset: 0; z-index: 30; background: rgba(0, 0, 0, 0.5); }
   .hamb { display: grid; }
+}
+@media (min-width: 1101px) and (max-width: 1340px) {
+  /* notebooks: disponibilidade ocupa a linha de cima; os 4 cartões ficam lado a lado embaixo */
+  .summary { grid-template-columns: repeat(3, minmax(0, 0.85fr)) minmax(0, 1.45fr); }
+  .hero { grid-column: 1 / -1; }
 }
 @media (max-width: 1100px) {
   .summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -417,8 +423,6 @@ a.side-item { text-decoration: none; }
 .frota-chip { display: inline-block; margin-top: 8px; font-size: 13px; font-weight: 600; color: var(--orange); background: var(--orange-soft); padding: 3px 10px; border-radius: 99px; }
 
 /* números dos cartões nunca saem do quadro */
-.stat { overflow: hidden; container-type: inline-size; }
-/* tamanho do número acompanha a largura do cartão (não a da tela) */
-.stat .stat-num { font-size: clamp(18px, 13cqi, 30px); }
+.stat { overflow: hidden; }
 .stat-num small { font-size: 0.5em; font-weight: 600; color: var(--muted); margin-left: 2px; }
 .stat.laranja .stat-num small { color: var(--orange); opacity: 0.75; }
