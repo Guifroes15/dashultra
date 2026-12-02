@@ -10,10 +10,11 @@ const lerAba = async (aba) => {
   const csv = await (await fetch(url)).text();
   return Papa.parse(csv, { skipEmptyLines: false }).data;
 };
-const ABAS = [["FROTA PARÁ", "Pará"], ["FROTA MARANHÃO", "Maranhão"], ["FROTA AMAPÁ", "Amapá"], ["FROTA CEMIG", "Cemig"], ["OBRAS MENORES", "Obras menores"]];
+// nomes das abas; o nome de cada frota vem de ABAS_CONTRATO (src/lib/frota.ts) na hora de montar
+const ABAS = ["FROTA PARÁ", "FROTA MARANHÃO", "FROTA AMAPÁ", "FROTA CEMIG", "OBRAS MENORES"];
 const cadastro = await lerAba("FROTA COMPLETA");
 const contratos = [];
-for (const [aba, nome] of ABAS) contratos.push({ nome, linhas: await lerAba(aba) });
+for (const aba of ABAS) contratos.push({ aba, linhas: await lerAba(aba) });
 let controle = await lerAba("CONTROLE DIÁRIO");
 // pelo link, uma aba inexistente devolve a 1ª aba: só vale se tiver a coluna STATUS
 if (!controle.slice(0, 5).some((l) => l.some((c) => c.trim().toUpperCase() === "STATUS"))) controle = null;

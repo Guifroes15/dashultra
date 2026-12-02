@@ -7,6 +7,9 @@ import { salvarVeiculo, sair } from "@/app/acoes";
 import {
   calcular,
   META_DISPONIBILIDADE,
+  ORDEM_FROTAS,
+  custoAcumulado,
+  diasTotaisMes,
   serieReal,
   serieSimulada,
   simular,
@@ -143,10 +146,17 @@ export default function Dashboard({
 
   const base = useMemo(() => (demo ? simular(veiculos, hoje) : veiculos), [demo, veiculos, hoje]);
   const clientes = useMemo(() => {
-    const ordem = ["Pará", "Maranhão", "Amapá", "Cemig", "Obras menores"];
-    return [...new Set(veiculos.map((v) => v.cliente))].sort((a, b) => (ordem.indexOf(a) + 99) % 99 - (ordem.indexOf(b) + 99) % 99 || a.localeCompare(b));
+    const pos = (c: string) => (ORDEM_FROTAS.indexOf(c) + 99) % 99;
+    return [...new Set(veiculos.map((v) => v.cliente))].sort((a, b) => pos(a) - pos(b) || a.localeCompare(b));
   }, [veiculos]);
   const grupos = useMemo(() => [...new Set(veiculos.map((v) => v.grupo))].sort(), [veiculos]);
+  const tamanhoFrota = useMemo(() => {
+    const t: Record<string, number> = { TODOS: veiculos.length };
+    for (const v of veiculos) t[v.cliente] = (t[v.cliente] ?? 0) + 1;
+    return t;
+  }, [veiculos]);
+  const rotuloFrota = (c: string) => (c === "TODOS" ? "Frota completa" : c === "Obras menores" ? c : `Frota ${c}`);
+  const nomeFrota = rotuloFrota(cliente);
 
   const filtrados = useMemo(
     () =>
@@ -204,7 +214,7 @@ export default function Dashboard({
               <th>Etapa</th>
               <th className="num">Parado há</th>
               <th>Previsão</th>
-              <th className="num">Valor</th>
+              <th className="num">Custo parado</th>
             </tr>
           </thead>
           <tbody>
@@ -219,7 +229,9 @@ export default function Dashboard({
                   {v.diasParado === null ? "—" : <span className={v.diasParado >= 10 ? "red strong" : v.diasParado >= 5 ? "orange strong" : ""}>{v.diasParado} dias</span>}
                 </td>
                 <td data-l="Previsão" className={v.atrasado ? "red strong" : ""}>{dataCurta(v.previsaoSaida)}</td>
-                <td data-l="Valor" className="num">{v.valor ? brl(v.valor) : "—"}</td>
+                <td data-l="Custo parado" className="num" title={v.custoDia ? `${brl(v.custoDia)} por dia` : undefined}>
+                  {v.custoAcumulado ? brl(v.custoAcumulado) : v.custoDia ? `${brl(v.custoDia)}/dia` : "—"}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -383,6 +395,23 @@ export default function Dashboard({
       )}
     </article>
   );
+  const graficoCustoContrato = (
+    <article className="panel">
+      <h3>Custo de oportunidade por frota</h3>
+      {m.custoPorContrato.length ? (
+        <Barras
+          itens={m.custoPorContrato.map((c) => ({ nome: c.nome, valor: c.dia, texto: `${brl(c.dia)}/dia`, sub: `${c.qtd} parado${c.qtd === 1 ? "" : "s"}` }))}
+          max={m.custoPorContrato[0].dia}
+          larga
+        />
+      ) : (
+        <p className="empty">Nenhum veículo parado.</p>
+      )}
+      <p className="muted small" style={{ marginTop: 12 }}>
+        Locação mensal ÷ {diasTotaisMes(hoje)} dias de trabalho no mês (dia útil = 1, sábado = ½).
+      </p>
+    </article>
+  );
   const graficoParadosDia = (
     <article className="panel wide">
       <h3>
@@ -443,7 +472,12 @@ export default function Dashboard({
           <Numero rotulo="Parados" valor={parados} detalhe={m.semRetorno ? `${m.semRetorno} sem retorno` : "em manutenção"} tom="laranja" onClick={() => ir("parados")}
             tendencia={tend.par1 !== null ? <Seta v={tend.par1} inverter texto="vs ontem" /> : undefined} />
           <Numero rotulo="Previsão vencida" valor={vencidos.length} detalhe="passaram da data de saída" tom={vencidos.length ? "vermelho" : undefined} onClick={() => ir("vencidos")} />
-          <Numero rotulo="Custo em aberto" valor={brl(m.custoAberto)} detalhe="reparos em andamento" />
+          <Numero
+            rotulo="Custo de oportunidade"
+            valor={`${brl(m.custoOportunidadeDia)}/dia`}
+            detalhe={m.custoOportunidadeAcum ? `${brl(m.custoOportunidadeAcum)} acumulado nos parados` : "locação dos veículos parados"}
+            tom={m.custoOportunidadeDia ? "laranja" : undefined}
+          />
         </section>
 
         <p className="headline">
@@ -451,6 +485,7 @@ export default function Dashboard({
           {parados > 0 ? (
             <>
               <b>{parados}</b> {parados === 1 ? "está parado" : "estão parados"}
+              {m.custoOportunidadeDia > 0 && <>, custando <b>{brl(m.custoOportunidadeDia)} por dia</b> de locação</>}
               {m.porSistema[0] && <>; o principal motivo é <b>{m.porSistema[0].nome.toLowerCase()}</b></>}
               {vencidos.length > 0 && <>, e <b className="red">{vencidos.length}</b> {vencidos.length === 1 ? "está" : "estão"} com a previsão de saída vencida</>}.
             </>
@@ -515,7 +550,7 @@ export default function Dashboard({
                 <th>Placa</th>
                 <th>Veículo</th>
                 <th>Modelo</th>
-                <th className="num">Valor</th>
+                <th className="num">Locação/mês</th>
                 <th>Contrato</th>
                 <th>Proprietário</th>
                 <th>Status</th>
@@ -539,7 +574,7 @@ export default function Dashboard({
       </section>
     ),
     disponibilidade: <div className="charts">{graficoVelocimetro}{graficoSituacao}{graficoContrato}{graficoTipo}</div>,
-    paradas: <div className="charts">{graficoMotivosPizza}{graficoEtapas}{graficoQuemPaga}{graficoFornecedor}</div>,
+    paradas: <div className="charts">{graficoCustoContrato}{graficoMotivosPizza}{graficoEtapas}{graficoQuemPaga}{graficoFornecedor}</div>,
     evolucao: <div className="charts">{graficoEvolucao}{graficoParadosDia}</div>,
   };
 
@@ -562,6 +597,20 @@ export default function Dashboard({
         <nav className="side-nav">
           <p className="side-label">Painel</p>
           <MenuItem icone="home" rotulo="Visão geral" ativo={pagina === "visao"} onClick={() => ir("visao")} />
+
+          <p className="side-label">Frotas</p>
+          {["TODOS", ...clientes].map((c) => (
+            <button
+              key={c}
+              className={`side-item frota ${cliente === c ? "on" : ""}`}
+              onClick={() => { setCliente(c); setMenuAberto(false); }}
+              aria-current={cliente === c ? "true" : undefined}
+            >
+              <Icone nome={c === "TODOS" ? "grid" : "truck"} />
+              <span>{rotuloFrota(c)}</span>
+              <em>{tamanhoFrota[c] ?? 0}</em>
+            </button>
+          ))}
 
           <p className="side-label">Camadas</p>
           {(["Relatório", "Gráficos"] as const).map((g) => (
@@ -636,7 +685,7 @@ export default function Dashboard({
             <Icone nome="menu" />
           </button>
           <nav className="crumbs" aria-label="Você está em">
-            <span>Gestão de frota</span>
+            <span>{nomeFrota}</span>
             {info.grupo && (<><Icone nome="chevron" /><span>{info.grupo}</span></>)}
             <Icone nome="chevron" />
             <b>{info.titulo}</b>
@@ -655,13 +704,14 @@ export default function Dashboard({
           <section className="intro">
             <div>
               <p className="date">{dataExtenso.charAt(0).toUpperCase() + dataExtenso.slice(1)}</p>
-              <h1>{pagina === "visao" ? "Disponibilidade da frota" : info.titulo}</h1>
+              <h1>{pagina === "visao" ? nomeFrota : info.titulo}</h1>
+              {pagina !== "visao" && <p className="frota-chip">{nomeFrota}</p>}
             </div>
             <div className="filters">
               <div className="seg" role="group" aria-label="Contrato">
                 {["TODOS", ...clientes].map((c) => (
                   <button key={c} className={cliente === c ? "on" : ""} onClick={() => setCliente(c)}>
-                    {c === "TODOS" ? "Todos" : c}
+                    {c === "TODOS" ? "Completa" : c}
                   </button>
                 ))}
               </div>
@@ -866,7 +916,8 @@ function Ficha({ v, hoje, onClose, podeEditar, bloqueio, gabarito, onSalvo }: {
     ["Veículo", [
       ["Tipo", v.grupo],
       ["Modelo", v.modelo],
-      ["Valor (Frota Completa)", v.valorMensal ? brl(v.valorMensal) : "—"],
+      ["Locação mensal", v.valorMensal ? brl(v.valorMensal) : "—"],
+      ["Custo por dia parado", v.valorMensal ? brl(v.valorMensal / diasTotaisMes(hoje)) : "—"],
       ["Proprietário", capitalizar(v.proprietario)],
       ["Contrato", v.cliente],
       ["Cliente", v.subcliente ? capitalizar(v.subcliente) : "—"],
@@ -879,7 +930,8 @@ function Ficha({ v, hoje, onClose, podeEditar, bloqueio, gabarito, onSalvo }: {
       ["Etapa", v.statusProcesso ? capitalizar(v.statusProcesso) : "—"],
       ["Desde", dataBR(v.dataProcesso)],
       ["Previsão de saída", dataBR(v.previsaoSaida)],
-      ["Valor", v.valor ? brl(v.valor) : "—"],
+      ["Valor do reparo", v.valor ? brl(v.valor) : "—"],
+      ["Custo de oportunidade acumulado", v.status === "INDISPONIVEL" || v.status === "SEM RETORNO" ? brl(custoAcumulado(v.valorMensal, v.dataProcesso, hoje)) : "—"],
       ["Quem paga", v.responsabilidadeCusto ? capitalizar(v.responsabilidadeCusto) : "—"],
       ["Fornecedor", v.fornecedor ? capitalizar(v.fornecedor) : "—"],
     ]],
@@ -995,7 +1047,7 @@ function FormEdicao({ v, gabarito, onCancel, onSalvo }: { v: Veiculo; gabarito: 
   );
 }
 
-type IconeNome = "sun" | "moon" | "search" | "home" | "table" | "chart" | "chevron" | "menu" | "flask" | "users";
+type IconeNome = "sun" | "moon" | "search" | "home" | "table" | "chart" | "chevron" | "menu" | "flask" | "users" | "grid" | "truck";
 function Icone({ nome, className }: { nome: IconeNome; className?: string }) {
   const p = {
     sun: <><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></>,
@@ -1007,6 +1059,8 @@ function Icone({ nome, className }: { nome: IconeNome; className?: string }) {
     chevron: <path d="m9 6 6 6-6 6" />,
     menu: <path d="M4 7h16M4 12h16M4 17h16" />,
     flask: <><path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.7 3h10.6a2 2 0 0 0 1.7-3l-5-9V3" /></>,
+    grid: <><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></>,
+    truck: <><path d="M3 7h11v9H3z" /><path d="M14 10h4l3 3v3h-7" /><circle cx="7" cy="17.5" r="1.8" /><circle cx="17" cy="17.5" r="1.8" /></>,
     users: <><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5" /><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18.5 14.8c1.6.8 2.6 2.6 3 5.2" /></>,
   }[nome];
   return (

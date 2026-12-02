@@ -9,7 +9,7 @@ export type Veiculo = {
   grupo: string; // tipo padronizado, ex: "Caminhão c/ Munck"
   modelo: string;
   proprietario: string;
-  cliente: string; // contrato: "Pará", "Maranhão", "Amapá", "Cemig", "Obras menores"
+  cliente: string; // contrato: "Amapá", "CEMIG", "Pará", "Maranhão", "Obras menores"
   subcliente: string; // cliente como está na aba FROTA COMPLETA, ex: "CEMIG 59525"
   valorMensal: number | null; // coluna VALORES da aba FROTA COMPLETA
   status: Status;
@@ -43,11 +43,14 @@ export const META_DISPONIBILIDADE = 0.9;
 /** Abas da planilha. Cada aba de contrato vira um filtro no painel. */
 export const ABA_CADASTRO = "FROTA COMPLETA";
 export const ABA_CONTROLE = "CONTROLE DIÁRIO";
+/** Ordem das frotas no menu (pedida pelo cliente). */
+export const ORDEM_FROTAS = ["Amapá", "CEMIG", "Pará", "Maranhão", "Obras menores"];
+
 export const ABAS_CONTRATO = [
   { aba: "FROTA PARÁ", nome: "Pará" },
   { aba: "FROTA MARANHÃO", nome: "Maranhão" },
   { aba: "FROTA AMAPÁ", nome: "Amapá" },
-  { aba: "FROTA CEMIG", nome: "Cemig" },
+  { aba: "FROTA CEMIG", nome: "CEMIG" },
   { aba: "OBRAS MENORES", nome: "Obras menores" },
 ] as const;
 
@@ -225,7 +228,7 @@ export function montarFrota(entrada: EntradaPlanilha, ordemData: "mdy" | "dmy" =
 
   const contratoDoCliente = (cli: string) => {
     const c = chave(cli);
-    return /PARA\b/.test(c) ? "Pará" : /MARANHAO/.test(c) ? "Maranhão" : /AMAPA/.test(c) ? "Amapá" : /CEMIG/.test(c) ? "Cemig" : "Obras menores";
+    return /PARA\b/.test(c) ? "Pará" : /MARANHAO/.test(c) ? "Maranhão" : /AMAPA/.test(c) ? "Amapá" : /CEMIG/.test(c) ? "CEMIG" : "Obras menores";
   };
   // placa que aparece em mais de uma aba de contrato: vale o cliente da aba FROTA COMPLETA
   const abasDaPlaca = new Map<string, string[]>();
@@ -374,6 +377,46 @@ export function diasEntre(deISO: string, ateISO: string) {
   return Math.round((Date.parse(ateISO) - Date.parse(deISO)) / 86400000);
 }
 
+// ---------- custo de oportunidade (mesma regra do CALENDÁRIO do Power BI) ----------
+
+/** Peso do dia: segunda a sexta = 1, sábado = meio dia, domingo = 0. */
+export function pesoDia(iso: string) {
+  const d = new Date(iso + "T12:00:00").getDay();
+  return d === 0 ? 0 : d === 6 ? 0.5 : 1;
+}
+
+const cacheMes = new Map<string, number>();
+/** Dias totais do mês = dias úteis + metade dos sábados (ex.: jan/2025 = 24). */
+export function diasTotaisMes(iso: string) {
+  const ym = iso.slice(0, 7);
+  if (!cacheMes.has(ym)) {
+    const [y, m] = ym.split("-").map(Number);
+    const fim = new Date(y, m, 0).getDate();
+    let t = 0;
+    for (let d = 1; d <= fim; d++) t += pesoDia(`${ym}-${String(d).padStart(2, "0")}`);
+    cacheMes.set(ym, t);
+  }
+  return cacheMes.get(ym)!;
+}
+
+/** Quanto a locação de um veículo "custa" por dia de trabalho no mês da data. */
+export const custoDia = (valorMensal: number | null, iso: string) =>
+  valorMensal ? (valorMensal / diasTotaisMes(iso)) * pesoDia(iso) : 0;
+
+/** Custo acumulado desde que parou (data do processo) até hoje, dia a dia. */
+export function custoAcumulado(valorMensal: number | null, desdeISO: string | null, hojeISO: string) {
+  if (!valorMensal || !desdeISO || desdeISO > hojeISO) return 0;
+  let total = 0;
+  const d = new Date(desdeISO + "T12:00:00");
+  for (let i = 0; i < 400; i++) {
+    const iso = d.toISOString().slice(0, 10);
+    if (iso > hojeISO) break;
+    total += custoDia(valorMensal, iso);
+    d.setDate(d.getDate() + 1);
+  }
+  return total;
+}
+
 export function calcular(veiculos: Veiculo[], hojeISO: string) {
   const conta = (s: Status) => veiculos.filter((v) => v.status === s).length;
   const disponiveis = conta("DISPONIVEL");
@@ -390,6 +433,9 @@ export function calcular(veiculos: Veiculo[], hojeISO: string) {
       ...v,
       diasParado: v.dataProcesso ? Math.max(0, diasEntre(v.dataProcesso, hojeISO)) : null,
       atrasado: v.previsaoSaida ? v.previsaoSaida < hojeISO : false,
+      // valor por dia útil (mesmo que hoje seja domingo, mostra o valor de um dia de trabalho)
+      custoDia: v.valorMensal ? v.valorMensal / diasTotaisMes(hojeISO) : 0,
+      custoAcumulado: custoAcumulado(v.valorMensal, v.dataProcesso, hojeISO),
     }))
     .sort((a, b) => (b.diasParado ?? -1) - (a.diasParado ?? -1));
 
@@ -445,6 +491,12 @@ export function calcular(veiculos: Veiculo[], hojeISO: string) {
     parados,
     atrasados: parados.filter((p) => p.atrasado).length,
     custoAberto: parados.reduce((s, v) => s + (v.valor ?? 0), 0),
+    custoOportunidadeDia: parados.reduce((s, v) => s + v.custoDia, 0),
+    custoOportunidadeAcum: parados.reduce((s, v) => s + v.custoAcumulado, 0),
+    locacaoMensal: veiculos.reduce((s, v) => s + (v.valorMensal ?? 0), 0),
+    custoPorContrato: [...agrupar(parados, (v) => v.cliente)]
+      .map(([nome, vs]) => ({ nome, dia: vs.reduce((s, v) => s + (v as (typeof parados)[number]).custoDia, 0), qtd: vs.length }))
+      .sort((a, b) => b.dia - a.dia),
     porGrupo,
     porCliente,
     porSistema,

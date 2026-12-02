@@ -409,3 +409,9 @@ a.side-item { text-decoration: none; }
   .donut-fig { max-width: 200px; margin: 0 auto; width: 100%; }
   .log li { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* ---------- menu: frotas ---------- */
+.side-item.frota { min-height: 40px; font-size: 14px; }
+.side-item.frota em { font-style: normal; font-size: 12px; font-weight: 700; min-width: 30px; text-align: center; padding: 1px 7px; border-radius: 99px; background: #262626; color: #e8e8e8; }
+.side-item.frota.on em { background: #ff7a00; color: #fff; }
+.frota-chip { display: inline-block; margin-top: 8px; font-size: 13px; font-weight: 600; color: var(--orange); background: var(--orange-soft); padding: 3px 10px; border-radius: 99px; }
